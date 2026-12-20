@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  /* Smooth scrolling for in-page anchors (e.g. Explore → #playbook) and page navigation */
+  scroll-behavior: smooth;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+.hero-grid {
+  background-color: #f6fbf5;
+  background-image:
+    linear-gradient(rgba(16, 76, 54, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(16, 76, 54, 0.07) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Material Symbols Outlined icon font, same baseline fix the Stitch screens use */
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-variation-settings:
+    "FILL" 0,
+    "wght" 400,
+    "GRAD" 0,
+    "opsz" 48;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Respect users who turn off smooth scrolling */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Gentle vertical drift for hero floating orbiters — different timings per chip so they don't move in lockstep */
+@keyframes float-drift-slow {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+  100% { transform: translateY(0); }
+}
+@keyframes float-drift-medium {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+  100% { transform: translateY(0); }
+}
+@keyframes float-drift-fast {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+  100% { transform: translateY(0); }
+}
+@keyframes float-drift-pulse {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+  100% { transform: translateY(0); }
+}
+
+/* Glass panel base used by orbiters and rank tags */
+.glass-panel {
+  background: #F6FBF5 / 90%;
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}

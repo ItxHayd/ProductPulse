@@ -1,0 +1,6 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ProductPulse">
+  <rect width="64" height="64" rx="16" fill="#1A5140"/>
+  <path d="M9 38H19L25 29L32 45L40 24L46.5 17.5" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="50" cy="14" r="8.5" fill="none" stroke="#B7E5BA" stroke-width="1.5" opacity="0.5"/>
+  <circle cx="50" cy="14" r="4.5" fill="#B7E5BA"/>
+</svg>
