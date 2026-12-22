@@ -5,8 +5,8 @@
  * swaps from static props to live fetches without component changes.
  */
 
-/** Where a supplier listing was pulled from. v1: two manual sources. */
-export type SupplierSource = "CJ Dropshipping" | "AliExpress";
+/** Where a supplier listing was pulled from. */
+export type SupplierSource = "CJ Dropshipping" | "AliExpress" | "GeekBuying";
 
 /** Trend direction over the trailing 90 days. */
 export type TrendDirection = "up" | "flat" | "down";
@@ -93,6 +93,6 @@ export interface SearchRun {
   /** Top opportunity score, /100. */
   topScore?: number;
   status: SearchStatus;
-  /** Route to open the run: in-progress → /search?q=…, completed → results. */
+  /** Re-open route: /search?run=<id>&q=<query> — polls the saved run, no new job. */
   href: string;
 }

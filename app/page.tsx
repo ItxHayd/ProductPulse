@@ -1,4 +1,6 @@
 import { AppHeader } from "@/components/app-shell";
+import { AppFooter } from "@/components/app-footer";
+import { RotatingPhrase } from "@/components/rotating-phrase";
 import { SearchForm } from "@/components/search-form";
 import { ProductCard } from "@/components/product-card";
 import { getDailyPicks } from "@/lib/data/daily-picks";
@@ -79,12 +81,12 @@ export default async function HomePage() {
             </div>
           </div>
 
-          <div className="max-w-3xl mx-auto px-gutter-lg flex flex-col items-center justify-center flex-1 gap-gutter-md z-10">
+          <div className="max-w-3xl w-full min-w-0 mx-auto px-gutter-lg flex flex-col items-center justify-center flex-1 gap-gutter-md z-10">
             <h1
               id="hero-heading"
               className="font-display text-display-lg-mobile md:text-display-lg text-light-on-surface text-balance tracking-tight"
             >
-              AI finds products that <span className="font-editorial italic text-jade-emerald font-normal">print money</span>.
+              AI finds products that <RotatingPhrase />.
             </h1>
             <p className="font-body text-body-lg text-light-on-surface-variant text-pretty max-w-xl">
               Real supplier pricing, real demand data, one score you can trust.
@@ -119,6 +121,7 @@ export default async function HomePage() {
           </div>
         </section>
       </main>
+      <AppFooter />
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { AppHeader } from "@/components/app-shell";
+import { AppFooter } from "@/components/app-footer";
 import { AuthCard, AuthPreview } from "@/components/auth-card";
 
 /**
@@ -19,6 +20,7 @@ export default function SignInPage() {
           <AuthCard />
         </main>
       </div>
+      <AppFooter />
     </div>
   );
 }

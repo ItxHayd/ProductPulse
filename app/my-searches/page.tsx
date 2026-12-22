@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AppHeader } from "@/components/app-shell";
+import { AppFooter } from "@/components/app-footer";
 import { getMySearches } from "@/lib/data/my-searches";
 import type { SearchRun } from "@/lib/types";
 
@@ -115,8 +116,9 @@ export default async function MySearchesPage() {
               My Searches
             </h1>
             <p className="font-body text-body-md text-light-on-surface-variant">
-              Every AI product research run is saved automatically with supplier estimates
-              and playbooks.
+              Your 3 most recent AI research runs, saved automatically with
+              supplier estimates and playbooks. Click a query to re-open its
+              results.
             </p>
           </div>
           <Link
@@ -145,8 +147,8 @@ export default async function MySearchesPage() {
             <div className="flex flex-col gap-gutter-xs">
               <p className="font-title text-title-md text-light-on-surface">No searches yet</p>
               <p className="font-body text-body-md text-light-on-surface-variant max-w-md">
-                Run your first AI product research search and every run will be saved here
-                automatically.
+                Run your first AI product research search and your 3 most
+                recent runs will be saved here automatically.
               </p>
             </div>
             <Link
@@ -207,6 +209,7 @@ export default async function MySearchesPage() {
           </section>
         )}
       </main>
+      <AppFooter />
     </>
   );
 }

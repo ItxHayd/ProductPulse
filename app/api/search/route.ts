@@ -126,6 +126,25 @@ export async function POST(req: Request) {
     ...(settings ? {} : { daily_limit: limit }),
   });
 
+  // Keep only the 3 most recent runs (My Searches shows exactly these).
+  // In-progress runs are exempt — a live stepper may still be polling them;
+  // search_results / playbooks cascade-delete with their run (migration 0001).
+  const { data: recent } = await supabase
+    .from("search_runs")
+    .select("id, created_at")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(3);
+  if (recent && recent.length === 3) {
+    const { error: pruneErr } = await supabase
+      .from("search_runs")
+      .delete()
+      .eq("user_id", user.id)
+      .neq("status", "in-progress")
+      .lt("created_at", recent[2].created_at);
+    if (pruneErr) console.error("[productpulse:search] history prune failed:", pruneErr.message);
+  }
+
   // 5) Fire the pipeline without awaiting — it updates search_runs as it
   //    goes and the client polls. Needs vercel.json maxDuration headroom.
   //    The user's BYO key (if any) drives the LLM calls instead of the app tier.

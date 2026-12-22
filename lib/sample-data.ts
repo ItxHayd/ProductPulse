@@ -110,7 +110,7 @@ export const searchRuns: SearchRun[] = [
     date: "Dec 19, 2026",
     topProduct: "Analyzing suppliers...",
     status: "in-progress",
-    href: "/search?q=portable+phone+cooler",
+    href: "/search?run=run-phone-cooler&q=portable+phone+cooler",
   },
   {
     id: "run-desk-setup",
@@ -121,7 +121,7 @@ export const searchRuns: SearchRun[] = [
     topProductImage: "/images/my-searches/product-1.jpg",
     topScore: 82,
     status: "completed",
-    href: "/",
+    href: "/search?run=run-desk-setup&q=aesthetic+desk+setup",
   },
   {
     id: "run-pet-grooming",
@@ -132,7 +132,7 @@ export const searchRuns: SearchRun[] = [
     topProductImage: "/images/my-searches/product-2.jpg",
     topScore: 74,
     status: "completed",
-    href: "/my-searches",
+    href: "/search?run=run-pet-grooming&q=pet+grooming+essentials",
   },
   {
     id: "run-travel-gear",
@@ -143,7 +143,7 @@ export const searchRuns: SearchRun[] = [
     topProductImage: "/images/my-searches/product-3.jpg",
     topScore: 69,
     status: "completed",
-    href: "/my-searches",
+    href: "/search?run=run-travel-gear&q=ergonomic+travel+accessories",
   },
   {
     id: "run-bedroom-lighting",
@@ -154,7 +154,7 @@ export const searchRuns: SearchRun[] = [
     topProductImage: "/images/my-searches/product-4.jpg",
     topScore: 55,
     status: "completed",
-    href: "/my-searches",
+    href: "/search?run=run-bedroom-lighting&q=ambient+bedroom+lighting",
   },
 ];
 

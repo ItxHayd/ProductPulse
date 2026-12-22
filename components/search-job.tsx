@@ -11,6 +11,7 @@ import type { PollState } from "@/lib/pipeline/steps";
 
 type Phase =
   | { kind: "checking" }
+  | { kind: "idle" }
   | { kind: "auth" }
   | { kind: "progress"; step: number; detail: string | null; note?: string }
   | { kind: "done"; products: Product[]; note?: string }
@@ -19,14 +20,31 @@ type Phase =
 const POLL_MS = 2000;
 const STALL_MS = 3 * 60_000;
 
-function nextHref(query: string): string {
-  return `/sign-in?next=${encodeURIComponent(`/search?q=${encodeURIComponent(query)}`)}`;
+/** Sample queries offered on the idle screen (no auto-start). */
+const SAMPLE_QUERIES = ["portable phone cooler", "pet hair remover", "RGB LED strip lights"];
+
+function queryHref(q: string): string {
+  return `/search?q=${encodeURIComponent(q)}`;
 }
 
-export function SearchJob({ query }: { query: string }) {
+function nextHref(query: string, runId?: string): string {
+  const target = runId
+    ? `/search?run=${encodeURIComponent(runId)}&q=${encodeURIComponent(query)}`
+    : `/search?q=${encodeURIComponent(query)}`;
+  return `/sign-in?next=${encodeURIComponent(target)}`;
+}
+
+export function SearchJob({ query, runId }: { query: string; runId?: string }) {
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+  /** Query text back-filled from the poll payload (re-display mode without `q`). */
+  const [liveQuery, setLiveQuery] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedAt = useRef(0);
+
+  // What to show in the active-query context: the URL `q`, the poll payload's
+  // query, or a placeholder while re-displaying a run without `q`.
+  const displayQuery =
+    query || liveQuery || (runId ? "Loading saved results…" : "");
 
   useEffect(() => {
     let cancelled = false;
@@ -52,12 +70,16 @@ export function SearchJob({ query }: { query: string }) {
             return;
           }
           if (res.status === 404) {
-            setPhase({ kind: "failed", message: "This search no longer exists." });
+            setPhase({
+              kind: "failed",
+              message: "This search no longer exists — it may have been replaced by a newer one.",
+            });
             stopPolling();
             return;
           }
           if (!res.ok) return; // transient server hiccup — keep polling
           const data: PollState = (await res.json()) as PollState;
+          if (data.query) setLiveQuery(data.query);
           if (data.status === "in-progress") {
             const note =
               Date.now() - startedAt.current > STALL_MS
@@ -78,6 +100,27 @@ export function SearchJob({ query }: { query: string }) {
     }
 
     async function boot() {
+      // Re-displaying a saved run (My Searches link) — poll it directly.
+      // No new job, no quota.
+      if (runId) {
+        const { data } = await supabase.auth.getSession();
+        if (cancelled) return;
+        if (!data.session) {
+          setPhase({ kind: "auth" });
+          return;
+        }
+        startedAt.current = Date.now();
+        setPhase({ kind: "progress", step: 0, detail: "Loading saved results…" });
+        await startPolling(runId);
+        return;
+      }
+
+      // No real query → idle screen (input + sample chips), no job started.
+      if (!query.trim()) {
+        setPhase({ kind: "idle" });
+        return;
+      }
+
       const { data } = await supabase.auth.getSession();
       if (cancelled) return;
       if (!data.session) {
@@ -126,7 +169,7 @@ export function SearchJob({ query }: { query: string }) {
       cancelled = true;
       stopPolling();
     };
-  }, [query]);
+  }, [query, runId]);
 
   // Shared header: the active query + a status chip that reflects the phase.
   const chip =
@@ -152,31 +195,91 @@ export function SearchJob({ query }: { query: string }) {
 
   return (
     <div className="flex flex-col gap-section">
-      {/* Active search query context */}
-      <section
-        aria-label="Active search query"
-        className="flex flex-col items-center text-center gap-gutter-md max-w-3xl mx-auto w-full"
-      >
-        <div className="w-full flex flex-col sm:flex-row sm:items-center gap-gutter-sm p-gutter-xs rounded-md bg-light-surface-container-lowest border border-light-primary shadow-sm">
-          <div className="flex-1 flex items-center gap-gutter-sm px-gutter-sm">
-            <span className="material-symbols-outlined text-title-lg text-light-primary" aria-hidden="true">
-              search
-            </span>
-            <span className="w-full text-body-md text-light-on-surface">{query}</span>
+      {/* Active search query context, or the idle start screen */}
+      {displayQuery ? (
+        <section
+          aria-label="Active search query"
+          className="flex flex-col items-center text-center gap-gutter-md max-w-3xl mx-auto w-full"
+        >
+          <div className="w-full flex flex-col sm:flex-row sm:items-center gap-gutter-sm p-gutter-xs rounded-md bg-light-surface-container-lowest border border-light-primary shadow-sm">
+            <div className="flex-1 flex items-center gap-gutter-sm px-gutter-sm">
+              <span className="material-symbols-outlined text-title-lg text-light-primary" aria-hidden="true">
+                search
+              </span>
+              <span className="w-full text-body-md text-light-on-surface">{displayQuery}</span>
+            </div>
+            {chip}
           </div>
-          {chip}
-        </div>
-        <p className="font-label text-label-md text-light-on-surface-variant">{searchQuotaCaption}</p>
-      </section>
+          <p className="font-label text-label-md text-light-on-surface-variant">
+            {runId
+              ? "Re-opening saved results — this doesn’t use one of your searches."
+              : searchQuotaCaption}
+          </p>
+        </section>
+      ) : (
+        <section
+          aria-label="Start a product research"
+          className="flex flex-col items-center text-center gap-gutter-md max-w-3xl mx-auto w-full"
+        >
+          <div className="flex flex-col gap-gutter-xs">
+            <h1 className="font-headline text-headline-md text-light-on-surface">
+              What should we research?
+            </h1>
+            <p className="font-body text-body-md text-light-on-surface-variant">{searchQuotaCaption}</p>
+          </div>
+          <form
+            action="/search"
+            method="get"
+            className="w-full flex flex-col sm:flex-row sm:items-center gap-gutter-sm p-gutter-xs rounded-md bg-light-surface-container-lowest border border-light-primary shadow-sm"
+          >
+            <div className="flex-1 flex items-center gap-gutter-sm px-gutter-sm">
+              <span className="material-symbols-outlined text-title-lg text-light-primary" aria-hidden="true">
+                search
+              </span>
+              <input
+                type="search"
+                name="q"
+                required
+                minLength={3}
+                placeholder="e.g. portable blender, cat water fountain, ring light"
+                className="w-full bg-transparent text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="shrink-0 inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-jade-forest transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            >
+              Start research
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                arrow_forward
+              </span>
+            </button>
+          </form>
+          <div className="flex flex-wrap items-center justify-center gap-gutter-sm">
+            {SAMPLE_QUERIES.map((s) => (
+              <Link
+                key={s}
+                href={queryHref(s)}
+                className="rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-xs font-label text-label-md text-light-on-surface-variant hover:text-light-primary hover:border-light-primary transition-colors duration-state-change"
+              >
+                {s}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
-      {phase.kind === "checking" && (
+      {(query || runId) && phase.kind === "checking" && (
         <p className="text-center font-body text-body-md text-light-on-surface-variant">
-          Checking your session…
+          {runId ? "Loading saved results…" : "Checking your session…"}
         </p>
       )}
 
       {phase.kind === "auth" && (
-        <section aria-label="Sign in to run AI research" className="max-w-md mx-auto w-full">
+        <section
+          aria-label={runId ? "Sign in to open saved search" : "Sign in to run AI research"}
+          className="max-w-md mx-auto w-full"
+        >
           <article className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-xl shadow-sm flex flex-col gap-gutter-lg items-center text-center">
             <span className="w-12 h-12 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
               <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
@@ -185,14 +288,14 @@ export function SearchJob({ query }: { query: string }) {
             </span>
             <div className="flex flex-col gap-gutter-xs">
               <h2 className="font-headline text-headline-md text-light-on-surface">
-                Sign in to run AI research
+                {runId ? "Sign in to open this search" : "Sign in to run AI research"}
               </h2>
               <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
                 {searchQuotaCaption}. Your results are saved to My Searches.
               </p>
             </div>
             <Link
-              href={nextHref(query)}
+              href={nextHref(query, runId)}
               className="w-full inline-flex items-center justify-center px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-jade-forest transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
             >
               Sign in or create a free account
@@ -225,7 +328,7 @@ export function SearchJob({ query }: { query: string }) {
                   id="results-heading"
                   className="font-headline text-headline-md text-light-on-surface"
                 >
-                  Results for &ldquo;{query}&rdquo;
+                  Results for &ldquo;{displayQuery}&rdquo;
                 </h2>
                 <p className="font-body text-body-md text-light-on-surface-variant">
                   {phase.products.length} scored opportunities · saved to My Searches
