@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database";
+import { scrapeAliExpress, type ScrapedListing } from "./aliexpress";
+import { scrapeGeekBuying } from "./geekbuying";
 import { decryptKey } from "./key-crypto";
 
 /**
@@ -239,7 +241,7 @@ async function completeAnthropic<T>(args: CompleteArgs): Promise<T> {
 
 export interface CandidateProduct {
   name: string;
-  supplier: string; // "CJ Dropshipping" | "AliExpress" — validated in the pipeline
+  supplier: string; // "CJ Dropshipping" | "AliExpress" | "GeekBuying" — validated in the pipeline
   supplier_url: string;
   comparable_url: string;
   /** Sourcing (wholesale) price in USD. */
@@ -253,7 +255,8 @@ export interface CandidateProduct {
   ship: number; // 0–100 ship-friendliness
   /** Estimated change in 90-day search interest, e.g. +64 / -12. */
   trend_change_pct: number;
-  /** One of the local image paths passed into findProductsFor(). */
+  /** Product image URL (the listing's own CDN image for search results;
+   * a local path for the daily-picks cron variant). */
   image: string;
 }
 
@@ -310,48 +313,178 @@ const candidateProductSchema = (imageList: string[], min: number, max: number): 
   required: ["products"],
 });
 
+/**
+ * Strict scoring schema — one entry per scraped listing. The LLM never
+ * invents products here: names, images and prices all come from the live
+ * AliExpress data; the model only estimates the market scores per index.
+ */
+const listingScoringSchema = (count: number): JsonSchema => ({
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    scores: {
+      type: "array",
+      minItems: count,
+      maxItems: count,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          index: { type: "integer", minimum: 0, maximum: count - 1 },
+          demand: { type: "integer", minimum: 0, maximum: 100 },
+          viral: { type: "integer", minimum: 0, maximum: 100 },
+          competition: { type: "integer", minimum: 0, maximum: 100 },
+          ship: { type: "integer", minimum: 0, maximum: 100 },
+          trend_change_pct: { type: "integer", minimum: -100, maximum: 300 },
+          shipping_per_unit: { type: "number", minimum: 0, maximum: 200 },
+          suggested_price: { type: "number", minimum: 0.01, maximum: 2000 },
+        },
+        required: [
+          "index",
+          "demand",
+          "viral",
+          "competition",
+          "ship",
+          "trend_change_pct",
+          "shipping_per_unit",
+          "suggested_price",
+        ],
+      },
+    },
+  },
+  required: ["scores"],
+});
+
+/** Number of live listings pulled per query. */
+const LISTINGS_PER_QUERY = 3;
+
+/**
+ * Find the candidate products for a user query.
+ *
+ * Two stages:
+ *  1. Live data — scrape real listings for the query from both AliExpress
+ *     and GeekBuying in parallel (names, images, prices, sold counts, item
+ *     URLs). Same product on both brands → the AliExpress listing wins
+ *     (it carries sold/rating signals GeekBuying's search pages don't
+ *     have). If both come back empty the run fails with a clear message
+ *     rather than inventing products; a single empty brand does not.
+ *  2. LLM estimates — one structured call that scores each real listing
+ *     per index (demand / viral / competition / ship / trend) plus the
+ *     shipping estimate and suggested retail price.
+ */
 export async function findProductsFor(
   query: string,
-  imageList: string[],
   byo?: PipelineKey
 ): Promise<CandidateProduct[]> {
-  const out = await completeJSON<FindResponse>({
+  const [aliexpress, geekBuying] = await Promise.all([
+    scrapeAliExpress(query, LISTINGS_PER_QUERY),
+    scrapeGeekBuying(query, LISTINGS_PER_QUERY),
+  ]);
+
+  // Dedupe on the normalized name; AliExpress listings are inserted first
+  // so they win any same-product collision across the two brands.
+  const byName = new Map<string, ScrapedListing>();
+  for (const l of [...aliexpress, ...geekBuying]) {
+    const key = l.name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    if (!byName.has(key)) byName.set(key, l);
+  }
+  const listings = [...byName.values()];
+
+  if (listings.length === 0) {
+    throw new PipelineError(
+      "Couldn't pull live supplier listings for this query — the supplier sites may be temporarily blocking automated requests. Try again in a few minutes."
+    );
+  }
+
+  const scores = await scoreListings(query, listings, byo);
+
+  return listings.map((l, i) => {
+    const s = scores[i]!;
+    return {
+      name: l.name,
+      supplier: l.supplier,
+      supplier_url: l.url,
+      comparable_url: l.searchUrl,
+      unit_cost: l.priceUsd,
+      shipping_per_unit: s.shipping_per_unit,
+      suggested_price: s.suggested_price,
+      demand: s.demand,
+      viral: s.viral,
+      competition: s.competition,
+      ship: s.ship,
+      trend_change_pct: s.trend_change_pct,
+      image: l.image,
+    };
+  });
+}
+
+interface ListingScores {
+  index: number;
+  demand: number;
+  viral: number;
+  competition: number;
+  ship: number;
+  trend_change_pct: number;
+  shipping_per_unit: number;
+  suggested_price: number;
+}
+
+/** Ask the LLM to estimate scores for each scraped listing (by index). */
+async function scoreListings(
+  query: string,
+  listings: ScrapedListing[],
+  byo?: PipelineKey
+): Promise<ListingScores[]> {
+  const out = await completeJSON<{ scores: ListingScores[] }>({
     system: [
       "You are ProductPulse, a dropshipping product-research engine.",
       "You research products for dropshippers who run their own DTC/Shopify stores (NOT Amazon FBA).",
+      "You are given real supplier listings pulled live from AliExpress or GeekBuying —",
+      "never invent products, prices or images.",
       "All numbers are realistic estimates for the US/EU market; keep prices in USD.",
-      "For each product's `image`, pick exactly one path from the provided image list —",
-      "choose the closest visual match to the product; if none fits, use the last one in the list.",
       "You always answer with strict JSON matching the schema — no commentary.",
     ].join(" "),
     user: [
       `Query: "${query}"`,
       "",
-      "Find 3 distinct, specific products that match this query and that a DTC dropshipper could realistically sell.",
-      "For each product:",
-      `- supplier: which of ${SUPPLIERS.join(" / ")} commonly stocks it — vary the two across products when plausible.`,
-      "- supplier_url: that supplier's public search/listing URL for the item.",
-      "- comparable_url: a marketplace URL where comparable listings are sold (e.g. an AliExpress wholesale search).",
-      "- unit_cost: realistic small-order wholesale price in USD.",
-      "- shipping_per_unit: realistic ePacket/standard shipping to the US in USD.",
-      "- suggested_price: the retail price you would recommend.",
-      "- demand: 0–100 current demand strength. viral: 0–100 social/TikTok momentum.",
+      "Live supplier listings (in index order):",
+      JSON.stringify(
+        listings.map((l, i) => ({
+          index: i,
+          source: l.supplier,
+          name: l.name,
+          price_usd: l.priceUsd,
+          // GeekBuying search pages don't expose these; sold 0 / rating null
+          // there means "not disclosed", not "zero sales".
+          sold: l.sold,
+          rating: l.rating,
+        }))
+      ),
+      "",
+      "For each listing, return one score entry with the matching index:",
+      "- demand: 0–100 current demand strength for this kind of product.",
+      "- viral: 0–100 social/TikTok momentum.",
       "- competition: 0–100 where higher means MORE saturated (many low-quality sellers).",
       "- ship: 0–100 ship-friendliness (light, not fragile, no batteries/liquids).",
       "- trend_change_pct: estimated change in search interest over the trailing 90 days.",
-      "",
-      `Available image paths: ${imageList.join(", ")}`,
+      "- shipping_per_unit: realistic ePacket/standard shipping to the US in USD.",
+      "- suggested_price: the retail price you would recommend (typically 2.5–3.5× the sourcing price).",
       "",
       "Return JSON only.",
     ].join("\n"),
-    schemaName: "productpulse_candidates",
-    schema: candidateProductSchema(imageList, 3, 3),
+    schemaName: "productpulse_listing_scores",
+    schema: listingScoringSchema(listings.length),
     byo,
   });
 
-  const products = (out.products ?? []).filter((p) => p && p.name && p.name.trim());
-  if (products.length === 0) throw new PipelineError("OpenAI returned no usable products");
-  return products.slice(0, 3);
+  const byIndex = (out.scores ?? []).filter(
+    (s) => s && typeof s.index === "number" && s.index >= 0 && s.index < listings.length
+  );
+  const aligned = listings.map((_, i) => byIndex.find((s) => s.index === i));
+  if (aligned.some((s) => !s)) {
+    throw new PipelineError("Score service returned incomplete scores for the listings");
+  }
+  return aligned as ListingScores[];
 }
 
 /**
@@ -511,7 +644,9 @@ export async function writePlaybooks(
     ].join("\n"),
     schemaName: "productpulse_playbooks",
     schema: playbookSchema(products.length),
-    maxTokens: 2000,
+    // Up to six products × ~300 tokens of playbook copy — headroom so
+    // strict-JSON mode never truncates mid-object.
+    maxTokens: 4000,
     byo,
   });
 

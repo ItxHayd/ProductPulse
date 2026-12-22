@@ -1,4 +1,5 @@
 import { AppHeader } from "@/components/app-shell";
+import { AppFooter } from "@/components/app-footer";
 import { SettingsLive } from "@/components/settings-live";
 import type { SettingsView } from "@/components/settings-form";
 import { createClient } from "@/lib/supabase/server";
@@ -64,6 +65,7 @@ export default async function SettingsPage() {
 
         <SettingsLive initial={view} />
       </main>
+      <AppFooter />
     </>
   );
 }

@@ -11,7 +11,9 @@ type ResultRow = Database["public"]["Tables"]["search_results"]["Row"];
 type PlaybookSel = { result_id: string; content: unknown };
 
 function supplierOf(s: string): SupplierSource {
-  return s === "AliExpress" ? "AliExpress" : "CJ Dropshipping";
+  if (s === "AliExpress") return "AliExpress";
+  if (s === "GeekBuying") return "GeekBuying";
+  return "CJ Dropshipping";
 }
 
 /** Assemble the full Product list from a run's results + cached playbooks. */

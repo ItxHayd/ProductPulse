@@ -93,12 +93,12 @@ export function AppHeader() {
           {loading ? (
             <div
               aria-hidden="true"
-              className="h-9 w-[88px] rounded border border-light-outline-variant bg-light-surface-container-low animate-pulse"
+              className="hidden sm:block h-9 w-[88px] rounded border border-light-outline-variant bg-light-surface-container-low animate-pulse"
             />
           ) : session === null ? (
             <Link
               href="/sign-in"
-              className="inline-flex items-center justify-center px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              className="hidden sm:inline-flex items-center justify-center px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
             >
               Sign in
             </Link>
@@ -107,7 +107,7 @@ export function AppHeader() {
               type="button"
               aria-label="Open account menu"
               onClick={() => window.location.assign("/settings")}
-              className="inline-flex items-center justify-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              className="hidden sm:inline-flex items-center justify-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
             >
               <span className="w-6 h-6 rounded-full bg-light-primary text-light-on-primary font-body text-body-sm flex items-center justify-center">
                 {userInitials}
@@ -156,6 +156,40 @@ export function AppHeader() {
                 </Link>
               );
             })}
+            {/* Account / sign-in lives in the drawer on mobile so the
+                top bar never collides with the brand. */}
+            {loading ? null : session === null ? (
+              <Link
+                href="/sign-in"
+                onClick={() => setNavOpen(false)}
+                className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low font-label text-label-lg"
+              >
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                  login
+                </span>
+                Sign in
+              </Link>
+            ) : (
+              <button
+                type="button"
+                aria-label="Open account settings"
+                onClick={() => {
+                  setNavOpen(false);
+                  window.location.assign("/settings");
+                }}
+                className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface hover:bg-light-surface-container-low font-label text-label-lg"
+              >
+                <span className="w-7 h-7 rounded-full bg-light-primary text-light-on-primary font-body text-body-sm flex items-center justify-center shrink-0">
+                  {userInitials}
+                </span>
+                <span className="max-w-[180px] truncate text-left">
+                  {session.email?.split("@")[0] ?? "Account"}
+                </span>
+                <span className="material-symbols-outlined text-title-md text-light-on-surface-variant" aria-hidden="true">
+                  chevron_right
+                </span>
+              </button>
+            )}
           </nav>
         )}
       </div>

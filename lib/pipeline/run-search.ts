@@ -3,11 +3,13 @@
  * (fired without awaiting, so the client gets the runId back immediately
  * and polls GET /api/search/[runId]).
  *
- * Steps 1–3 are one OpenAI structured call (candidates + demand + landed
- * cost), step 4 is deterministic scoring (scoring.ts), step 5 is the
- * playbook call. After every step the run row's current_step/step_detail
- * is updated so the client stepper has live state to render. All writes
- * go through the user's own session — RLS owns enforcement (migration 0002).
+ * Step 1 pulls live listings from AliExpress and GeekBuying for the query
+ * (real products, images, prices, URLs) and the LLM scores each one
+ * (steps 1–3 read off that). Step 4 is deterministic scoring (scoring.ts),
+ * step 5 is the playbook call. After every step the run row's
+ * current_step/step_detail is updated so the client stepper has live state
+ * to render. All writes go through the user's own session — RLS owns
+ * enforcement (migration 0002).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/supabase/database";
@@ -47,8 +49,10 @@ export const PRODUCT_IMAGES = [
 
 const FALLBACK_IMAGE = PRODUCT_IMAGES[PRODUCT_IMAGES.length - 1];
 
-function validSupplier(s: string): "CJ Dropshipping" | "AliExpress" {
-  return s === "AliExpress" ? "AliExpress" : "CJ Dropshipping";
+function validSupplier(s: string): "CJ Dropshipping" | "AliExpress" | "GeekBuying" {
+  if (s === "AliExpress") return "AliExpress";
+  if (s === "GeekBuying") return "GeekBuying";
+  return "CJ Dropshipping";
 }
 
 /** Refund one search credit when a pipeline run fails, so users are not
@@ -109,12 +113,14 @@ export async function runSearchPipeline(
   byo?: PipelineKey
 ): Promise<void> {
   try {
-    // Step 1 — finding comparable listings (LLM call 1 covers steps 1–3;
-    // each step below gets its own visible detail line from the results).
-    await setStep(supabase, runId, STEP_FIND, "Matching comparable listings across marketplaces…");
-    const candidates = await findProductsFor(query, PRODUCT_IMAGES, byo);
+    // Step 1 — finding comparable listings: pull LIVE listings from
+    // AliExpress and GeekBuying for the query (real names, images, prices,
+    // URLs), then the LLM scores each one. Steps 2–3 read off those same
+    // results.
+    await setStep(supabase, runId, STEP_FIND, "Pulling live supplier listings…");
+    const candidates = await findProductsFor(query, byo);
 
-    await setStep(supabase, runId, STEP_DEMAND, "Demand & virality checked for the top matches");
+    await setStep(supabase, runId, STEP_DEMAND, "Demand & virality scored for the top matches");
 
     const landed = candidates.map((c) => c.unit_cost + c.shipping_per_unit);
     const lo = Math.min(...landed);
@@ -123,7 +129,7 @@ export async function runSearchPipeline(
       supabase,
       runId,
       STEP_COST,
-      `Landed quotes $${fmtUsd(lo)}–$${fmtUsd(hi)}/unit across CJ Dropshipping & AliExpress`
+      `Landed quotes $${fmtUsd(lo)}–$${fmtUsd(hi)}/unit from live supplier listings`
     );
 
     // Step 4 — deterministic scoring (spec weights, never the LLM).
