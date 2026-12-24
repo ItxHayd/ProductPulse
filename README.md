@@ -69,7 +69,8 @@ Server-only unless marked public:
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public. Supabase project + anon/publishable key |
 | `NEXT_PUBLIC_SITE_URL` | Public. Production domain, used in email-confirmation redirects |
-| `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` | Default LLM provider for the free tier |
+| `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` | App-tier LLM fallback (free tier + cron) when no `GEMINI_API_KEY` is set |
+| `GEMINI_API_KEY` | App-level Gemini key: when set, the whole app tier runs on Gemini's free quota instead of OpenAI — the key to use on Vercel |
 | `ANTHROPIC_MODEL` | Model used when a user saves a BYO Anthropic key |
 | `GEMINI_MODEL` | Model used when a user saves a BYO Gemini key |
 | `BYO_KEY_ENCRYPTION_KEY` | 32+ char secret; master key = SHA-256 of this. Encrypts user BYO keys (AES-256-GCM) |

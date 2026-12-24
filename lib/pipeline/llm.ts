@@ -123,13 +123,15 @@ function openaiKey(byo?: PipelineKey): string | undefined {
 }
 
 function assertOpenaiKey(byo?: PipelineKey): void {
-  if (!openaiKey(byo)) {
+  if (openaiKey(byo)) return;
+  if (byo && byo.provider === "openai") {
     throw new PipelineError(
-      byo
-        ? "Your saved OpenAI key looks incomplete — re-save it in Settings."
-        : "OPENAI_API_KEY is not set. Add it to your environment (see .env.example) and redeploy."
+      "Your saved OpenAI key looks incomplete — re-save it in Settings."
     );
   }
+  throw new PipelineError(
+    "No LLM provider configured: set GEMINI_API_KEY or OPENAI_API_KEY (see .env.example), then redeploy."
+  );
 }
 
 /** One OpenAI/Anthropic/Gemini call, response constrained to the given schema. */
@@ -139,6 +141,19 @@ async function completeJSON<T>(args: CompleteArgs): Promise<T> {
   }
   if (args.byo?.provider === "gemini") {
     return completeGemini<T>(args);
+  }
+  // App tier (the Daily Picks cron and the free 3/day search): the call
+  // carries no BYO key (byo is undefined or { provider: "app" }). Prefer an
+  // app-level GEMINI_API_KEY over the OpenAI key when one is configured, so
+  // the whole app tier runs on Gemini's free quota — which also lets Vercel
+  // deploy without a public OpenAI key (the local freellmapi proxy is
+  // unreachable from Vercel's edge).
+  const isAppTier = args.byo == null || args.byo.provider === "app";
+  if (isAppTier && process.env.GEMINI_API_KEY) {
+    return completeGemini<T>({
+      ...args,
+      byo: { provider: "gemini", key: process.env.GEMINI_API_KEY },
+    });
   }
   assertOpenaiKey(args.byo);
 
@@ -751,7 +766,9 @@ export async function writePlaybooks(
  */
 async function completeGemini<T>(args: CompleteArgs): Promise<T> {
   if (!args.byo?.key) {
-    throw new PipelineError("No Gemini API key is available — re-save your key in Settings.");
+    throw new PipelineError(
+      "No Gemini API key is available — set GEMINI_API_KEY or save a BYO Gemini key in Settings."
+    );
   }
   const res = await fetch(
     `${GEMINI_BASE}/${getGeminiModel()}:generateContent?key=${encodeURIComponent(args.byo.key)}`,
