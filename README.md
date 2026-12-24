@@ -20,7 +20,7 @@ Jobs run server-side; the client polls `GET /api/search/[runId]` every ~2s. Resu
 | --- | --- |
 | Free | 3 searches/day per account |
 | BYO key | 10/day — save an OpenAI, Anthropic, or Gemini key in Settings; the app calls your key directly (AES-256-GCM encrypted at rest) |
-| Daily Picks | 10/day on the house via a 06:00 UTC cron (`/api/cron/daily-picks`) |
+| Daily Picks | 10/day on the house via a 00:00 UTC cron (`/api/cron/daily-picks`) |
 
 No paid tier at launch.
 
@@ -98,7 +98,8 @@ supabase/migrations/  # 0001–0006
 
 ## Deploying (Vercel)
 
-`vercel.json` wires the cron: `/api/cron/daily-picks` at `0 6 * * *`, API functions capped at 90s. Before launch:
+`vercel.json` wires the cron: `/api/cron/daily-picks` at `0 0 * * *` (00:00 UTC, so the new day's picks are live at midnight), API functions capped at 90s. Before launch:
 
 1. Set `CRON_SECRET` and `SUPABASE_SERVICE_ROLE_KEY` in Vercel project env.
 2. Add your production sign-in URL (e.g. `https://productpulse.vercel.app/sign-in`) to **Supabase → Authentication → URL Configuration**.
+3. Apply `supabase/migrations/0006_daily_picks_service_role_grant.sql` in the Supabase SQL editor (one-time: grants `service_role` write access to `daily_picks` — without it the cron upsert fails with "permission denied").

@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 /**
- * Vercel Cron (~06:00 UTC daily) — generates and publishes the day's
+ * Vercel Cron (00:00 UTC daily) — generates and publishes the day's
  * ten Daily Picks. Vercel sends `Authorization: Bearer $CRON_SECRET`
  * automatically; anything else (or a missing secret) is rejected with
  * 401. Re-running on the same day is a no-op once ten picks exist.

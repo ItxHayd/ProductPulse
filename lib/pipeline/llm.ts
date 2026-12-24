@@ -161,7 +161,7 @@ async function completeJSON<T>(args: CompleteArgs): Promise<T> {
         json_schema: { name: args.schemaName, strict: true, schema: args.schema },
       },
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(60_000),
   });
 
   if (!res.ok) {
@@ -255,63 +255,9 @@ export interface CandidateProduct {
   ship: number; // 0–100 ship-friendliness
   /** Estimated change in 90-day search interest, e.g. +64 / -12. */
   trend_change_pct: number;
-  /** Product image URL (the listing's own CDN image for search results;
-   * a local path for the daily-picks cron variant). */
+  /** The listing's own CDN image URL (both scrapers guarantee it). */
   image: string;
 }
-
-interface FindResponse {
-  products: CandidateProduct[];
-}
-
-const SUPPLIERS = ["CJ Dropshipping", "AliExpress"];
-
-const candidateProductSchema = (imageList: string[], min: number, max: number): JsonSchema => ({
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    products: {
-      type: "array",
-      minItems: min,
-      maxItems: max,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          name: { type: "string", minLength: 2, maxLength: 80 },
-          supplier: { type: "string", enum: SUPPLIERS },
-          supplier_url: { type: "string", minLength: 8 },
-          comparable_url: { type: "string", minLength: 8 },
-          unit_cost: { type: "number", minimum: 0.01, maximum: 500 },
-          shipping_per_unit: { type: "number", minimum: 0, maximum: 200 },
-          suggested_price: { type: "number", minimum: 0.01, maximum: 2000 },
-          demand: { type: "integer", minimum: 0, maximum: 100 },
-          viral: { type: "integer", minimum: 0, maximum: 100 },
-          competition: { type: "integer", minimum: 0, maximum: 100 },
-          ship: { type: "integer", minimum: 0, maximum: 100 },
-          trend_change_pct: { type: "integer", minimum: -100, maximum: 300 },
-          image: { type: "string", enum: imageList },
-        },
-        required: [
-          "name",
-          "supplier",
-          "supplier_url",
-          "comparable_url",
-          "unit_cost",
-          "shipping_per_unit",
-          "suggested_price",
-          "demand",
-          "viral",
-          "competition",
-          "ship",
-          "trend_change_pct",
-          "image",
-        ],
-      },
-    },
-  },
-  required: ["products"],
-});
 
 /**
  * Strict scoring schema — one entry per scraped listing. The LLM never
@@ -487,56 +433,152 @@ async function scoreListings(
   return aligned as ListingScores[];
 }
 
+// ---------------------------------------------------------------------------
+// Cron variant — "Today's Winning Products" daily picks (live data)
+// ---------------------------------------------------------------------------
+
 /**
  * Cron variant — the 10 "Today's Winning Products" picks. No user query:
- * the LLM curates the day's ten most promising DTC dropshipping products
- * across diverse niches. Runs on the app tier only (no BYO).
+ * instead of inventing products, the same live-scrape pattern as
+ * findProductsFor is reused — a rotating set of trending niche queries is
+ * scraped live on both AliExpress and GeekBuying in parallel (real names,
+ * CDN images, prices, sold counts, item URLs), deduped into one pool
+ * (AliExpress wins same-product collisions), and the LLM only scores each
+ * listing by index in small strict chunks (the free-tier LLM router drops
+ * large strict schemas with a 502, but 4-listing chunks complete reliably
+ * in a few seconds). A failed scoring chunk is dropped, never fatal: the
+ * pool outnumbers the ten picks. The caller (generateDailyPicks in
+ * daily-picks.ts) ranks the scored candidates by deterministic opportunity
+ * and takes the top ten. Runs on the app tier only (no BYO).
  */
-export async function findDailyPicks(
-  imageList: string[],
-  byo?: PipelineKey
-): Promise<CandidateProduct[]> {
-  const out = await completeJSON<FindResponse>({
-    system: [
-      "You are ProductPulse, a dropshipping product-research engine.",
-      "You research products for dropshippers who run their own DTC/Shopify stores (NOT Amazon FBA).",
-      "All numbers are realistic estimates for the US/EU market; keep prices in USD.",
-      "For each product's `image`, pick exactly one path from the provided image list —",
-      "choose the closest visual match to the product; if none fits, use the last one in the list.",
-      "You always answer with strict JSON matching the schema — no commentary.",
-    ].join(" "),
-    user: [
-      "Pick 10 distinct products that are strong, realistic daily picks for a DTC dropshipper right now.",
-      "Span at least 5 different niches; avoid two products from the same product family.",
-      "Favor products a small Shopify store could realistically win on price, shipping, or angle.",
-      "For each product:",
-      `- supplier: which of ${SUPPLIERS.join(" / ")} commonly stocks it — vary the two across products when plausible.`,
-      "- supplier_url: that supplier's public search/listing URL for the item.",
-      "- comparable_url: a marketplace URL where comparable listings are sold (e.g. an AliExpress wholesale search).",
-      "- unit_cost: realistic small-order wholesale price in USD.",
-      "- shipping_per_unit: realistic ePacket/standard shipping to the US in USD.",
-      "- suggested_price: the retail price you would recommend.",
-      "- demand: 0–100 current demand strength. viral: 0–100 social/TikTok momentum.",
-      "- competition: 0–100 where higher means MORE saturated (many low-quality sellers).",
-      "- ship: 0–100 ship-friendliness (light, not fragile, no batteries/liquids).",
-      "- trend_change_pct: estimated change in search interest over the trailing 90 days.",
-      "",
-      `Available image paths: ${imageList.join(", ")}`,
-      "",
-      "Return JSON only.",
-    ].join("\n"),
-    schemaName: "productpulse_daily_picks",
-    schema: candidateProductSchema(imageList, 10, 10),
-    byo,
-  });
+const DAILY_PICKS_TOTAL = 10;
 
-  const products = (out.products ?? []).filter((p) => p && p.name && p.name.trim());
-  if (products.length < 10) {
-    throw new PipelineError(
-      `OpenAI returned ${products.length} of 10 daily picks — retry the cron`
+/** Trending DTC niches — the scrape pool always spans different product
+ * families. Rotated by UTC day so consecutive days cover different niches. */
+const DAILY_PICK_NICHE_QUERIES = [
+  "kitchen gadgets",
+  "pet products",
+  "home organization",
+  "beauty tools",
+  "fitness equipment",
+  "phone accessories",
+  "car accessories",
+  "gaming accessories",
+  "desk accessories",
+  "self care",
+  "yoga accessories",
+  "outdoor camping gear",
+];
+
+/** Niches scraped per round; a second round tops up a thin pool. */
+const NICHES_PER_ROUND = 5;
+/** Live listings pulled per niche, per brand. */
+const LISTINGS_PER_NICHE = 4;
+/** The pool is capped to the best movers before scoring (LLM cost). */
+const SCORING_POOL = 14;
+/** One strict scoring chunk (4 listings × 8 fields) — small enough that the
+ * free-tier router completes it reliably. */
+const SCORING_CHUNK = 4;
+
+/** All niches, rotated by UTC day. */
+function dailyNicheQueries(): string[] {
+  const start = Math.floor(Date.now() / 86_400_000) % DAILY_PICK_NICHE_QUERIES.length;
+  return DAILY_PICK_NICHE_QUERIES.map(
+    (_, i) => DAILY_PICK_NICHE_QUERIES[(start + i) % DAILY_PICK_NICHE_QUERIES.length]
+  );
+}
+
+/** Scrape one niche round: both brands per niche, all in parallel. */
+async function scrapeNicheRound(niches: string[]): Promise<ScrapedListing[]> {
+  const pairs = await Promise.all(
+    niches.map((q) =>
+      Promise.all([
+        scrapeAliExpress(q, LISTINGS_PER_NICHE),
+        scrapeGeekBuying(q, LISTINGS_PER_NICHE),
+      ])
+    )
+  );
+  // AliExpress listings first, so they win any same-product name collision
+  // in the dedupe (they carry sold/rating signals GeekBuying search pages
+  // don't have).
+  return pairs.flatMap(([aliexpress, geekBuying]) => [...aliexpress, ...geekBuying]);
+}
+
+function listingToCandidate(l: ScrapedListing, s: ListingScores): CandidateProduct {
+  return {
+    name: l.name,
+    supplier: l.supplier,
+    supplier_url: l.url,
+    comparable_url: l.searchUrl,
+    unit_cost: l.priceUsd,
+    shipping_per_unit: s.shipping_per_unit,
+    suggested_price: s.suggested_price,
+    demand: s.demand,
+    viral: s.viral,
+    competition: s.competition,
+    ship: s.ship,
+    trend_change_pct: s.trend_change_pct,
+    image: l.image,
+  };
+}
+
+export async function findDailyPicksLive(): Promise<CandidateProduct[]> {
+  const allNiches = dailyNicheQueries();
+  let nichesScraped = allNiches.slice(0, NICHES_PER_ROUND);
+  let pool = await scrapeNicheRound(nichesScraped);
+  if (pool.length < DAILY_PICKS_TOTAL) {
+    // Thin round (a brand blocking, or niches with few matches) — top up
+    // with the next set of niches.
+    nichesScraped = allNiches.slice(0, NICHES_PER_ROUND * 2);
+    pool = pool.concat(
+      await scrapeNicheRound(allNiches.slice(NICHES_PER_ROUND, NICHES_PER_ROUND * 2))
     );
   }
-  return products.slice(0, 10);
+
+  // Dedupe on the normalized name, exactly like findProductsFor.
+  const byName = new Map<string, ScrapedListing>();
+  for (const l of pool) {
+    const key = l.name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    if (!byName.has(key)) byName.set(key, l);
+  }
+  const listings = [...byName.values()];
+  if (listings.length < DAILY_PICKS_TOTAL) {
+    throw new PipelineError(
+      "daily picks: couldn't pull enough live supplier listings — the supplier sites may be temporarily blocking automated requests. Retry the cron."
+    );
+  }
+
+  // Score only the best movers (AliExpress carries real sold counts;
+  // GeekBuying's listings have none, so they sink to the bottom here).
+  const capped = [...listings].sort((a, b) => b.sold - a.sold).slice(0, SCORING_POOL);
+  const context = `Daily picks — trending niches today: ${nichesScraped.join(", ")}`;
+
+  // Small strict chunks, one retry each; a chunk that still fails is
+  // dropped — the pool (SCORING_POOL) outnumbers the ten picks needed.
+  const scored: CandidateProduct[] = [];
+  for (let i = 0; i < capped.length; i += SCORING_CHUNK) {
+    const chunk = capped.slice(i, i + SCORING_CHUNK);
+    let chunkScores: ListingScores[] | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        chunkScores = await scoreListings(context, chunk);
+        break;
+      } catch {
+        /* retry, then drop the chunk */
+      }
+    }
+    if (chunkScores) {
+      const cs = chunkScores;
+      scored.push(...chunk.map((l, j) => listingToCandidate(l, cs[j])));
+    }
+  }
+
+  if (scored.length < DAILY_PICKS_TOTAL) {
+    throw new PipelineError(
+      `daily picks: ${scored.length} of ${DAILY_PICKS_TOTAL} listings scored — retry the cron`
+    );
+  }
+  return scored;
 }
 
 // ---------------------------------------------------------------------------
@@ -615,43 +657,91 @@ const playbookSchema = (count: number): JsonSchema => ({
   required: ["playbooks"],
 });
 
+const PLAYBOOKS_BATCH = 2;
+
+/**
+ * One 1–2 product playbook batch; retries once on failure. `offset` is the
+ * 0-based position of the first chunk product in the full list; the schema
+ * constrains product_index to 0..chunk.length-1, so callers remap it back.
+ */
+async function writePlaybooksChunk(
+  chunk: PlaybookInput[],
+  offset: number,
+  byo?: PipelineKey
+): Promise<PlaybookBlock[]> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const out = await completeJSON<{ playbooks: PlaybookBlock[] }>({
+        system: [
+          "You write concise market playbooks for dropshippers with their own DTC/Shopify stores.",
+          "Be concrete and specific — markets, customer niches, price positioning vs the comparable",
+          "marketplace band, marketing angles that convert, and honest risk flags.",
+          "seasonality is a short chip: 'Peak: Sep–Oct', 'Evergreen', etc.",
+          "You always answer with strict JSON matching the schema — no commentary.",
+        ].join(" "),
+        user: [
+          "Write one playbook per product below. product_index matches the 0-based order in this list.",
+          "",
+          JSON.stringify(
+            chunk.map((p, i) => ({
+              index: i,
+              product: p.name,
+              supplier: p.supplier,
+              suggested_price_usd: p.price,
+              net_profit_usd: p.net,
+              margin_pct: p.margin,
+              demand_change_90d: p.trendPct,
+            }))
+          ),
+        ].join("\n"),
+        schemaName: "productpulse_playbooks",
+        schema: playbookSchema(chunk.length),
+        // Two products × ~300 tokens of playbook copy — headroom so
+        // strict-JSON mode never truncates mid-object.
+        maxTokens: 4000,
+        byo,
+      });
+      const blocks = (out.playbooks ?? []).filter(
+        (b) => b && b.product_index >= 0 && b.product_index < chunk.length
+      );
+      if (blocks.length >= chunk.length) {
+        return blocks
+          .slice(0, chunk.length)
+          .map((b) => ({ ...b, product_index: offset + b.product_index }));
+      }
+      lastError = new PipelineError(
+        `OpenAI returned ${blocks.length} of ${chunk.length} playbooks (offset ${offset}) — retrying`
+      );
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError instanceof PipelineError
+    ? lastError
+    : new PipelineError(`playbook batch (offset ${offset}) generation failed`);
+}
+
+/**
+ * One playbook per product. Playbooks are generated in small 1–2 item
+ * strict batches (the free-tier LLM router drops the large 10-item
+ * strict schema reliably enough to matter); the combined list is
+ * returned in the original product order.
+ */
 export async function writePlaybooks(
   products: PlaybookInput[],
   byo?: PipelineKey
 ): Promise<PlaybookBlock[]> {
-  const out = await completeJSON<{ playbooks: PlaybookBlock[] }>({
-    system: [
-      "You write concise market playbooks for dropshippers with their own DTC/Shopify stores.",
-      "Be concrete and specific — markets, customer niches, price positioning vs the comparable",
-      "marketplace band, marketing angles that convert, and honest risk flags.",
-      "seasonality is a short chip: 'Peak: Sep–Oct', 'Evergreen', etc.",
-      "You always answer with strict JSON matching the schema — no commentary.",
-    ].join(" "),
-    user: [
-      "Write one playbook per product below. product_index matches the 0-based order in this list.",
-      "",
-      JSON.stringify(
-        products.map((p, i) => ({
-          index: i,
-          product: p.name,
-          supplier: p.supplier,
-          suggested_price_usd: p.price,
-          net_profit_usd: p.net,
-          margin_pct: p.margin,
-          demand_change_90d: p.trendPct,
-        }))
-      ),
-    ].join("\n"),
-    schemaName: "productpulse_playbooks",
-    schema: playbookSchema(products.length),
-    // Up to six products × ~300 tokens of playbook copy — headroom so
-    // strict-JSON mode never truncates mid-object.
-    maxTokens: 4000,
-    byo,
-  });
-
-  const blocks = out.playbooks ?? [];
-  return blocks.length > 0 ? blocks : (await fallbackPlaybooks(products.length));
+  const all: PlaybookBlock[] = [];
+  for (let start = 0; start < products.length; start += PLAYBOOKS_BATCH) {
+    const chunk = products.slice(start, start + PLAYBOOKS_BATCH);
+    const blocks = await writePlaybooksChunk(chunk, start, byo);
+    for (const b of blocks) {
+      if (!all.some((x) => x.product_index === b.product_index)) all.push(b);
+    }
+  }
+  all.sort((a, b) => a.product_index - b.product_index);
+  return all.length > 0 ? all : (await fallbackPlaybooks(products.length));
 }
 
 /**
