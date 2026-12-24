@@ -1,13 +1,13 @@
 {
   "functions": {
     "app/api/**/route.js": {
-      "maxDuration": 90
+      "maxDuration": 240
     }
   },
   "crons": [
     {
       "path": "/api/cron/daily-picks",
-      "schedule": "0 6 * * *"
+      "schedule": "0 0 * * *"
     }
   ]
 }

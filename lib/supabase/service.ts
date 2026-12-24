@@ -3,9 +3,11 @@ import type { Database } from "./database";
 
 /**
  * Service-role client — server-only writes to tables that anon/auth
- * clients cannot reach (e.g. daily_picks, written by the 06:00 UTC
- * cron). Bypasses RLS and the Data API grants, so it must never be
- * imported from client components.
+ * clients cannot reach (e.g. daily_picks, written by the 00:00 UTC
+ * cron). Bypasses RLS, but in this project service_role still needs the
+ * explicit table grant from supabase/migrations/0006 (without it the
+ * upsert fails with "permission denied for table daily_picks"). Must
+ * never be imported from client components.
  *
  * The key comes from SUPABASE_SERVICE_ROLE_KEY (Supabase project
  * Settings → API, `service_role` secret). It is server env only and

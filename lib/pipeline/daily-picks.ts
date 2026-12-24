@@ -1,16 +1,20 @@
 /**
  * Daily Picks — the 10 "Today's Winning Products" shown on the home page
- * to everyone, including anonymous visitors. A Vercel cron (~06:00 UTC)
+ * to everyone, including anonymous visitors. A Vercel cron (00:00 UTC)
  * POSTs /api/cron/daily-picks, which calls generateDailyPicks() and
- * publishDailyPicks(): one LLM call for ten candidates, deterministic
- * scoring (scoring.ts, never the LLM), a second LLM call for playbooks,
- * then an upsert into public.daily_picks via the service-role client.
+ * publishDailyPicks(): live supplier listings scraped from a rotating set
+ * of trending niche queries (the same live-scrape pattern as the search
+ * pipeline — real names, CDN images, prices and URLs, never LLM-invented
+ * products), LLM scores per listing, a deterministic opportunity ranking
+ * (scoring.ts, never the LLM), a second LLM call for playbooks on the
+ * top ten, then an upsert into public.daily_picks via the service-role
+ * client.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/supabase/database";
 import type { Product } from "@/lib/types";
 import {
-  findDailyPicks,
+  findDailyPicksLive,
   PipelineError,
   writePlaybooks,
   type CandidateProduct,
@@ -25,14 +29,13 @@ import {
   trendFor,
   type SubScores,
 } from "./scoring";
-import { PRODUCT_IMAGES } from "./run-search";
 
 type Client = SupabaseClient<Database>;
 
-const FALLBACK_IMAGE = PRODUCT_IMAGES[PRODUCT_IMAGES.length - 1];
-
-function validSupplier(s: string): "CJ Dropshipping" | "AliExpress" {
-  return s === "AliExpress" ? "AliExpress" : "CJ Dropshipping";
+function validSupplier(s: string): Product["supplier"] {
+  if (s === "AliExpress") return "AliExpress";
+  if (s === "GeekBuying") return "GeekBuying";
+  return "CJ Dropshipping";
 }
 
 function slugify(name: string): string {
@@ -56,7 +59,7 @@ function buildProduct(
   return {
     id: `${pickDate}-${i + 1}-${slugify(c.name)}`,
     name: c.name,
-    image: c.image || FALLBACK_IMAGE,
+    image: c.image,
     supplier: validSupplier(c.supplier),
     supplierUrl: c.supplier_url,
     comparableUrl: c.comparable_url,
@@ -75,11 +78,14 @@ export function todayPickDate(now: Date = new Date()): string {
 }
 
 /**
- * Generate the ten picks: LLM candidates → deterministic scoring →
- * playbooks. App-tier LLM only (no user BYO key involved).
+ * Generate the ten picks: live supplier listings (the same scrape pattern
+ * as the search pipeline — real names, CDN images, prices and URLs, never
+ * LLM-invented products) → LLM scores per listing → deterministic
+ * opportunity ranking (scoring.ts, never the LLM) → playbooks for the
+ * top ten. App-tier LLM only (no user BYO key involved).
  */
 export async function generateDailyPicks(): Promise<Product[]> {
-  const candidates = await findDailyPicks(PRODUCT_IMAGES);
+  const candidates = await findDailyPicksLive();
 
   // Same deterministic math as the search pipeline — card numbers are
   // always computed here, never by the LLM.
@@ -98,8 +104,16 @@ export async function generateDailyPicks(): Promise<Product[]> {
     })
     .sort((a, b) => b.opportunity - a.opportunity);
 
+  if (scored.length < 10) {
+    throw new PipelineError(
+      `daily picks: only ${scored.length} scored candidates — retry the cron`
+    );
+  }
+
+  const top = scored.slice(0, 10);
+
   const blocks = await writePlaybooks(
-    scored.map((s) => ({
+    top.map((s) => ({
       name: s.c.name,
       supplier: validSupplier(s.c.supplier),
       price: s.price,
@@ -112,7 +126,7 @@ export async function generateDailyPicks(): Promise<Product[]> {
   );
 
   const pickDate = todayPickDate();
-  return scored.map((s, i) => {
+  return top.map((s, i) => {
     const b = blocks.find((x) => x.product_index === i) ?? blocks[i];
     const playbook = b
       ? {

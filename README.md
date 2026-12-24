@@ -20,7 +20,7 @@ Jobs run server-side; the client polls `GET /api/search/[runId]` every ~2s. Resu
 | --- | --- |
 | Free | 3 searches/day per account |
 | BYO key | 10/day — save an OpenAI, Anthropic, or Gemini key in Settings; the app calls your key directly (AES-256-GCM encrypted at rest) |
-| Daily Picks | 10/day on the house via a 06:00 UTC cron (`/api/cron/daily-picks`) |
+| Daily Picks | 10/day on the house via a 00:00 UTC cron (`/api/cron/daily-picks`) |
 
 No paid tier at launch.
 
@@ -69,7 +69,8 @@ Server-only unless marked public:
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public. Supabase project + anon/publishable key |
 | `NEXT_PUBLIC_SITE_URL` | Public. Production domain, used in email-confirmation redirects |
-| `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` | Default LLM provider for the free tier |
+| `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` | App-tier LLM fallback (free tier + cron) when no `GEMINI_API_KEY` is set |
+| `GEMINI_API_KEY` | App-level Gemini key: when set, the whole app tier runs on Gemini's free quota instead of OpenAI — the key to use on Vercel |
 | `ANTHROPIC_MODEL` | Model used when a user saves a BYO Anthropic key |
 | `GEMINI_MODEL` | Model used when a user saves a BYO Gemini key |
 | `BYO_KEY_ENCRYPTION_KEY` | 32+ char secret; master key = SHA-256 of this. Encrypts user BYO keys (AES-256-GCM) |
@@ -98,7 +99,8 @@ supabase/migrations/  # 0001–0006
 
 ## Deploying (Vercel)
 
-`vercel.json` wires the cron: `/api/cron/daily-picks` at `0 6 * * *`, API functions capped at 90s. Before launch:
+`vercel.json` wires the cron: `/api/cron/daily-picks` at `0 0 * * *` (00:00 UTC, so the new day's picks are live at midnight), API functions capped at 90s. Before launch:
 
 1. Set `CRON_SECRET` and `SUPABASE_SERVICE_ROLE_KEY` in Vercel project env.
 2. Add your production sign-in URL (e.g. `https://productpulse.vercel.app/sign-in`) to **Supabase → Authentication → URL Configuration**.
+3. Apply `supabase/migrations/0006_daily_picks_service_role_grant.sql` in the Supabase SQL editor (one-time: grants `service_role` write access to `daily_picks` — without it the cron upsert fails with "permission denied").
