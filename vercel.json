@@ -4,10 +4,11 @@
       "maxDuration": 240
     }
   },
-  "crons": [
-    {
+  "schedules": {
+    "daily-picks": {
+      "schedule": "0 0 * * *",
       "path": "/api/cron/daily-picks",
-      "schedule": "0 0 * * *"
+      "requestMethod": "POST"
     }
-  ]
+  }
 }

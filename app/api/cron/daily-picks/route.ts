@@ -5,10 +5,12 @@ import { createClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 /**
- * Vercel Cron (00:00 UTC daily) — generates and publishes the day's
- * ten Daily Picks. Vercel sends `Authorization: Bearer $CRON_SECRET`
- * automatically; anything else (or a missing secret) is rejected with
- * 401. Re-running on the same day is a no-op once ten picks exist.
+ * Vercel Schedules "daily-picks" (path target, 00:00 UTC daily) — generates
+ * and publishes the day's ten Daily Picks. The scheduler POSTs the path and
+ * sends `Authorization: Bearer $CRON_SECRET` automatically; anything else
+ * (or a missing secret) is rejected with 401. The route stays publicly
+ * reachable, so the secret check is its only protection — keep it.
+ * Re-running on the same day is a no-op once ten picks exist.
  */
 export async function POST(req: Request) {
   const authHeader = req.headers.get("authorization");
