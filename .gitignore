@@ -29,3 +29,7 @@ next-env.d.ts
 
 # stitch design source (kept out of git history churn)
 /screens/
+
+.vercel
+.env*
+!.env.example
