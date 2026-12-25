@@ -571,26 +571,33 @@ export async function findDailyPicksLive(): Promise<CandidateProduct[]> {
   // Small strict chunks, one retry each; a chunk that still fails is
   // dropped — the pool (SCORING_POOL) outnumbers the ten picks needed.
   const scored: CandidateProduct[] = [];
+  let lastScoringError: unknown;
   for (let i = 0; i < capped.length; i += SCORING_CHUNK) {
     const chunk = capped.slice(i, i + SCORING_CHUNK);
     let chunkScores: ListingScores[] | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         chunkScores = await scoreListings(context, chunk);
+        lastScoringError = undefined;
         break;
-      } catch {
-        /* retry, then drop the chunk */
+      } catch (e) {
+        lastScoringError = e; /* retry, then drop the chunk */
       }
     }
     if (chunkScores) {
       const cs = chunkScores;
       scored.push(...chunk.map((l, j) => listingToCandidate(l, cs[j])));
+    } else {
+      // Surface the root cause in runtime logs — without this, a dead LLM
+      // key or a bad model just shows up as "0 of N listings scored".
+      console.error("[productpulse:scoring] chunk dropped:", lastScoringError);
     }
   }
 
   if (scored.length < DAILY_PICKS_TOTAL) {
     throw new PipelineError(
-      `daily picks: ${scored.length} of ${DAILY_PICKS_TOTAL} listings scored — retry the cron`
+      `daily picks: ${scored.length} of ${DAILY_PICKS_TOTAL} listings scored — retry the cron` +
+        (lastScoringError ? ` (last LLM error: ${String((lastScoringError as { message?: string }).message ?? lastScoringError)})` : "")
     );
   }
   return scored;
