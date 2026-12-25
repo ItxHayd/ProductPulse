@@ -37,13 +37,13 @@ export function getAnthropicModel(): string {
 }
 
 export function getGeminiModel(): string {
-  return process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  return process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 }
 
 /**
  * Convert a draft JSON schema (as used by the OpenAI strict mode) into the
  * Gemini structured-outputs `responseSchema` shape: `type` in uppercase,
- * `enum` → `allowedValues`, properties as a `{name, property}` list,
+ * `enum` kept as `enum`, properties as a `{name: schema}` map,
  * items kept; anything Gemini does not understand (e.g. `minLength`,
  * `minimum`, `additionalProperties`) is dropped.
  */
@@ -54,13 +54,15 @@ function toGeminiSchema(schema: JsonSchema): Record<string, unknown> {
     t === "OBJECT" || t === "ARRAY" || t === "INTEGER" || t === "NUMBER" || t === "BOOLEAN"
       ? t
       : "STRING";
-  if (schema.enum) g.allowedValues = schema.enum;
+  if (schema.enum) g.enum = schema.enum;
   if (Array.isArray(schema.required)) g.required = schema.required;
   if (schema.properties && typeof schema.properties === "object") {
-    g.properties = Object.entries(schema.properties).map(([name, sub]) => ({
-      name,
-      property: toGeminiSchema(sub as JsonSchema),
-    }));
+    g.properties = Object.fromEntries(
+      Object.entries(schema.properties).map(([name, sub]) => [
+        name,
+        toGeminiSchema(sub as JsonSchema),
+      ])
+    );
   }
   if (schema.items && typeof schema.items === "object") {
     g.items = toGeminiSchema(schema.items);
@@ -571,26 +573,33 @@ export async function findDailyPicksLive(): Promise<CandidateProduct[]> {
   // Small strict chunks, one retry each; a chunk that still fails is
   // dropped — the pool (SCORING_POOL) outnumbers the ten picks needed.
   const scored: CandidateProduct[] = [];
+  let lastScoringError: unknown;
   for (let i = 0; i < capped.length; i += SCORING_CHUNK) {
     const chunk = capped.slice(i, i + SCORING_CHUNK);
     let chunkScores: ListingScores[] | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         chunkScores = await scoreListings(context, chunk);
+        lastScoringError = undefined;
         break;
-      } catch {
-        /* retry, then drop the chunk */
+      } catch (e) {
+        lastScoringError = e; /* retry, then drop the chunk */
       }
     }
     if (chunkScores) {
       const cs = chunkScores;
       scored.push(...chunk.map((l, j) => listingToCandidate(l, cs[j])));
+    } else {
+      // Surface the root cause in runtime logs — without this, a dead LLM
+      // key or a bad model just shows up as "0 of N listings scored".
+      console.error("[productpulse:scoring] chunk dropped:", lastScoringError);
     }
   }
 
   if (scored.length < DAILY_PICKS_TOTAL) {
     throw new PipelineError(
-      `daily picks: ${scored.length} of ${DAILY_PICKS_TOTAL} listings scored — retry the cron`
+      `daily picks: ${scored.length} of ${DAILY_PICKS_TOTAL} listings scored — retry the cron` +
+        (lastScoringError ? ` (last LLM error: ${String((lastScoringError as { message?: string }).message ?? lastScoringError)})` : "")
     );
   }
   return scored;
