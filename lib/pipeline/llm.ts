@@ -43,7 +43,7 @@ export function getGeminiModel(): string {
 /**
  * Convert a draft JSON schema (as used by the OpenAI strict mode) into the
  * Gemini structured-outputs `responseSchema` shape: `type` in uppercase,
- * `enum` → `allowedValues`, properties as a `{name, property}` list,
+ * `enum` kept as `enum`, properties as a `{name: schema}` map,
  * items kept; anything Gemini does not understand (e.g. `minLength`,
  * `minimum`, `additionalProperties`) is dropped.
  */
@@ -54,13 +54,15 @@ function toGeminiSchema(schema: JsonSchema): Record<string, unknown> {
     t === "OBJECT" || t === "ARRAY" || t === "INTEGER" || t === "NUMBER" || t === "BOOLEAN"
       ? t
       : "STRING";
-  if (schema.enum) g.allowedValues = schema.enum;
+  if (schema.enum) g.enum = schema.enum;
   if (Array.isArray(schema.required)) g.required = schema.required;
   if (schema.properties && typeof schema.properties === "object") {
-    g.properties = Object.entries(schema.properties).map(([name, sub]) => ({
-      name,
-      property: toGeminiSchema(sub as JsonSchema),
-    }));
+    g.properties = Object.fromEntries(
+      Object.entries(schema.properties).map(([name, sub]) => [
+        name,
+        toGeminiSchema(sub as JsonSchema),
+      ])
+    );
   }
   if (schema.items && typeof schema.items === "object") {
     g.items = toGeminiSchema(schema.items);
