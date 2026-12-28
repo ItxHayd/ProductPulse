@@ -20,24 +20,25 @@ function SearchRunRow({ run }: { run: SearchRun }) {
 
   return (
     <tr className="hover:bg-light-surface-container-low transition-colors duration-state-change">
-      <td className="px-gutter-lg py-gutter-md">
+      <td className="px-gutter-sm py-gutter-md md:px-gutter-lg max-w-[14rem]">
         <Link
           href={run.href}
+          title={run.query}
           className={
             inProgress
-              ? "font-title text-title-md text-light-primary hover:underline"
-              : "font-title text-title-md text-light-on-surface hover:text-light-primary"
+              ? "block truncate font-title text-title-md text-light-primary hover:underline"
+              : "block truncate font-title text-title-md text-light-on-surface hover:text-light-primary"
           }
         >
           &ldquo;{run.query}&rdquo;
         </Link>
       </td>
-      <td className="px-gutter-lg py-gutter-md">
+      <td className="px-gutter-sm py-gutter-md md:px-gutter-lg whitespace-nowrap">
         <span className="font-body text-body-md text-light-on-surface-variant tabular-nums">
           {run.date}
         </span>
       </td>
-      <td className="px-gutter-lg py-gutter-md text-right">
+      <td className="px-gutter-sm py-gutter-md md:px-gutter-lg text-right whitespace-nowrap">
         <span
           className={`font-mono text-mono-md tabular-nums ${
             run.resultsCount !== undefined ? "text-light-on-surface" : "text-light-on-surface-variant"
@@ -46,18 +47,21 @@ function SearchRunRow({ run }: { run: SearchRun }) {
           {run.resultsCount ?? "—"}
         </span>
       </td>
-      <td className="px-gutter-lg py-gutter-md">
+      <td className="px-gutter-sm py-gutter-md md:px-gutter-lg max-w-[18rem]">
         {run.topProduct ? (
-          <div className="flex items-center gap-gutter-sm">
+          <div className="flex items-center gap-gutter-sm min-w-0">
             {run.topProductImage && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={run.topProductImage}
                 alt=""
-                className="w-10 h-10 rounded object-cover"
+                className="w-10 h-10 rounded object-cover shrink-0"
               />
             )}
-            <span className="font-body text-body-md text-light-on-surface">
+            <span
+              title={run.topProduct}
+              className="font-body text-body-md text-light-on-surface min-w-0 line-clamp-2"
+            >
               {run.topProduct}
             </span>
           </div>
@@ -67,7 +71,7 @@ function SearchRunRow({ run }: { run: SearchRun }) {
           </span>
         )}
       </td>
-      <td className="px-gutter-lg py-gutter-md">
+      <td className="px-gutter-sm py-gutter-md md:px-gutter-lg whitespace-nowrap">
         <span
           className={`inline-flex items-center rounded-full px-gutter-sm py-gutter-xs font-label text-label-md tabular-nums ${scoreTone(
             run.topScore
@@ -76,7 +80,7 @@ function SearchRunRow({ run }: { run: SearchRun }) {
           {run.topScore !== undefined ? `Opp ${run.topScore}/100` : "—"}
         </span>
       </td>
-      <td className="px-gutter-lg py-gutter-md">
+      <td className="px-gutter-sm py-gutter-md md:px-gutter-lg whitespace-nowrap">
         <span
           className={`inline-flex items-center gap-gutter-xs rounded-full px-gutter-sm py-gutter-xs font-label text-label-md ${
             inProgress
@@ -167,32 +171,32 @@ export default async function MySearchesPage() {
               <table className="w-full text-left border-collapse">
                 <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
                   <tr>
-                    <th scope="col" className="px-gutter-lg py-gutter-md">
+                    <th scope="col" className="px-gutter-sm py-gutter-md md:px-gutter-lg whitespace-nowrap">
                       <span className="font-label text-label-md text-light-on-surface-variant">
                         Query
                       </span>
                     </th>
-                    <th scope="col" className="px-gutter-lg py-gutter-md">
+                    <th scope="col" className="px-gutter-sm py-gutter-md md:px-gutter-lg whitespace-nowrap">
                       <span className="font-label text-label-md text-light-on-surface-variant">
                         Date
                       </span>
                     </th>
-                    <th scope="col" className="px-gutter-lg py-gutter-md text-right">
+                    <th scope="col" className="px-gutter-sm py-gutter-md md:px-gutter-lg text-right whitespace-nowrap">
                       <span className="font-label text-label-md text-light-on-surface-variant">
                         Results
                       </span>
                     </th>
-                    <th scope="col" className="px-gutter-lg py-gutter-md">
+                    <th scope="col" className="px-gutter-sm py-gutter-md md:px-gutter-lg whitespace-nowrap">
                       <span className="font-label text-label-md text-light-on-surface-variant">
                         Top product
                       </span>
                     </th>
-                    <th scope="col" className="px-gutter-lg py-gutter-md">
+                    <th scope="col" className="px-gutter-sm py-gutter-md md:px-gutter-lg whitespace-nowrap">
                       <span className="font-label text-label-md text-light-on-surface-variant">
                         Top score
                       </span>
                     </th>
-                    <th scope="col" className="px-gutter-lg py-gutter-md">
+                    <th scope="col" className="px-gutter-sm py-gutter-md md:px-gutter-lg whitespace-nowrap">
                       <span className="font-label text-label-md text-light-on-surface-variant">
                         Status
                       </span>

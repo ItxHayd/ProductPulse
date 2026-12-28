@@ -7,6 +7,12 @@ const footerNav = [
   { label: "Sign in", href: "/sign-in" },
 ];
 
+const footerLegalNav = [
+  { label: "FAQ", href: "/faq" },
+  { label: "Terms of service", href: "/terms" },
+  { label: "Privacy", href: "/privacy" },
+];
+
 /**
  * Shared quiet footer, rendered at the bottom of every screen
  * (counterpart of AppHeader in app-shell.tsx). Server component —
@@ -47,6 +53,16 @@ export function AppFooter() {
                 key={item.href}
                 href={item.href}
                 className="font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded"
+              >
+                {item.label}
+              </Link>
+            ))}
+            <span className="w-px h-4 bg-light-outline-variant hidden md:block" aria-hidden="true" />
+            {footerLegalNav.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="font-label text-label-md text-light-on-surface-variant/80 hover:text-light-on-surface transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded"
               >
                 {item.label}
               </Link>
