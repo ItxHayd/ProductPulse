@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 import { ByoKeyForm, LimitsPanel, type SettingsView } from "./settings-form";
 
 /**
@@ -10,6 +13,18 @@ import { ByoKeyForm, LimitsPanel, type SettingsView } from "./settings-form";
  */
 export function SettingsLive({ initial }: { initial: SettingsView }) {
   const [view, setView] = useState<SettingsView>(initial);
+  const router = useRouter();
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.replace("/");
+    router.refresh();
+  }
+
   return (
     <>
       <LimitsPanel view={view} />
@@ -31,6 +46,45 @@ export function SettingsLive({ initial }: { initial: SettingsView }) {
             </p>
           </header>
           <ByoKeyForm view={view} onSaved={setView} />
+        </article>
+      </section>
+
+      {/* Account section */}
+      <section aria-labelledby="account-heading">
+        <article className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg shadow-sm flex flex-col gap-gutter-lg">
+          <header className="flex flex-col gap-gutter-xs">
+            <h2 id="account-heading" className="font-title text-title-lg text-light-on-surface">
+              Account
+            </h2>
+            <p className="font-body text-body-md text-light-on-surface-variant">
+              {view.signedIn
+                ? "Sign out of ProductPulse on this device. Your saved searches and provider key stay on your account."
+                : "You are browsing without an account — sign in for 3 free AI research searches per day."}
+            </p>
+          </header>
+          {view.signedIn ? (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm self-start rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-lg hover:bg-light-surface-container-low transition-colors duration-state-change disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                logout
+              </span>
+              {signingOut ? "Signing out…" : "Sign out"}
+            </button>
+          ) : (
+            <Link
+              href="/sign-in"
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm self-start rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-jade-forest transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                login
+              </span>
+              Sign in
+            </Link>
+          )}
         </article>
       </section>
     </>
